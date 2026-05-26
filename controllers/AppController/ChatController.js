@@ -91,6 +91,43 @@ const ChatData = {
     }
 
   },
+   getOldMessages: async (req, res) => {
+  try {
+
+    const senderId = req.user.id;
+
+    const { receiverId, productId } = req.params;
+
+    let chat = await Chat.findOne({
+      where: {
+        productId,
+        [Op.or]: [
+          { senderId, receiverId },
+          { senderId: receiverId, receiverId: senderId }
+        ]
+      }
+    });
+
+    if (!chat) {
+      return res.status(200).json([]);
+    }
+
+    const oldMessages = await Messages.findAll({
+      where: { chatId: chat.id },
+        order: [["createdAt", "ASC"]]
+    });
+
+    res.status(200).json(oldMessages);
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      message: "Server Error"
+    });
+  }
+},
+
   chatDelete: async (req, res) => {
 
     try {

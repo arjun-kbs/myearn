@@ -254,7 +254,7 @@ const productData = {
 
             // ⭐ CHECK IF CURRENT USER LIKED
             const isLiked = product.likes.some(
-                like => like.userId === userId
+                like => like.userId === id
             );
 
             res.status(200).json({

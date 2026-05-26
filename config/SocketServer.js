@@ -4,6 +4,9 @@ import Chat from "../models/chats.js";
 import Messages from "../models/messages.js";
 import { Op } from "sequelize";
 import dotenv from "dotenv";
+import Product from "../models/product.js";
+import Users from "../models/users.js";
+import ProductImage from "../models/productImage.js";
 dotenv.config();
 
 let io;
@@ -52,19 +55,174 @@ const initSocket = (server) => {
   io.on("connection", (socket) => {
 
     console.log("Socket connected:", socket.id);
-
     // user room
     socket.join(`user:${socket.userId}`);
-
     console.log(`User ${socket.userId} joined`);
+
+    // Checking the read Count
+    socket.on("unreadCountUpdate", async () => {
+      try {
+        const userId = socket.userId;
+
+        const chats = await Chat.findAll({
+          where: {
+            [Op.or]: [
+              { senderId: userId },
+              { receiverId: userId }
+            ]
+          },
+
+          attributes: [
+            "senderId",
+            "receiverId",
+            "unreadCountForSender",
+            "unreadCountForReceiver"
+          ]
+        });
+
+        let totalUnread = 0;
+
+        chats.forEach(chat => {
+
+          if (chat.senderId === userId) {
+
+            totalUnread += chat.unreadCountForSender;
+
+          } else {
+
+            totalUnread += chat.unreadCountForReceiver;
+
+          }
+
+        });
+
+        socket.emit("unreadcounts", totalUnread);
+
+      } catch (error) {
+
+        console.log(error);
+
+      }
+
+    });
+
+    // Mark As Read
+   socket.on("markAsRead", async ({ chatId }) => {
+  try {
+    const userId = socket.userId;
+
+    const chats = await Chat.findOne({
+      where: {
+        id: chatId
+      }
+    });
+    console.log( chats);
+    
+    if (!chats) return;
+
+    if (chats.senderId == userId) {
+      chats.unreadCountForSender = 0;
+    } else {
+      chats.unreadCountForReceiver = 0;
+    }
+
+    await chats.save();
+
+  } catch (error) {
+    console.log(error);
+  }
+});
+
+    // Get Chats of User
+
+    socket.on("getUserChats", async () => {
+
+      try {
+
+        const userId = socket.userId;
+
+        const chats = await Chat.findAll({
+          where: {
+            [Op.or]: [
+              { senderId: userId },
+              { receiverId: userId }
+            ]
+          },
+
+          attributes: [
+            "id",
+            "senderId",
+            "receiverId",
+            "productId",
+            "updatedAt",
+            "unreadCountForSender",
+            "unreadCountForReceiver"
+          ],
+
+          include: [
+            {
+              model: Messages,
+              as: "lastMessage",
+              attributes: ["id", "message", "createdAt", "senderId"]
+            },
+            {
+              model: Product,
+              as: "product",
+              attributes: ["id", "name", "price"],
+              include: [{
+                model: ProductImage,
+                as: "images",
+                attributes: ["id", "imageUrl"],
+                limit: 1
+              }]
+            },
+            {
+              model: Users,
+              as: "sender",
+              attributes: ["id", "name", "profile_image"]
+            },
+            {
+              model: Users,
+              as: "receiver",
+              attributes: ["id", "name", "profile_image"]
+            }
+          ],
+
+          order: [["updatedAt", "DESC"]]
+        });
+        const result = chats.map(chat => {
+          const data = chat.get({ plain: true });
+          return {
+            ...data,
+            unreadCount:
+              userId === data.senderId
+                ? data.unreadCountForSender
+                : data.unreadCountForReceiver
+          };
+
+        });
+
+        socket.emit("takeChats", result);
+
+      } catch (error) {
+
+        console.error("getUserChats error:", error);
+
+        return res.status(500).json({
+          message: "Failed to fetch chats"
+        });
+
+      }
+
+    })
+
+
 
     // SEND MESSAGE
     socket.on("sendMessage", async (data) => {
 
       try {
-
         const senderId = socket.userId;
-
         const { receiverId, productId, message } = data;
 
         let chat = await Chat.findOne({
